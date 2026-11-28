@@ -130,6 +130,13 @@ ups_voltronic:
   status:
     name: "Status"
 
+  # Nguyen chuoi QFLAG. Truoc day firmware chi giu 2 co trong so ca chuoi, nen
+  # moi lan may hanh xu la thi khong co gi de lan. Dat la chan doan de no nam
+  # trong muc Chan doan cua thiet bi, khong lam roi giao dien chinh.
+  flags_raw:
+    name: "Flags Raw"
+    entity_category: diagnostic
+
   # --- Cong tac dieu khien, ghi qua lenh PEx/PDx, trang thai doc that tu QFLAG ---
   # KHONG doi trang thai ngay khi bam: chi cong bo sau khi may xac nhan bang QFLAG,
   # nen nut trong HA luon phan anh may that chu khong phai y dinh cua nguoi bam.
@@ -142,6 +149,14 @@ ups_voltronic:
     restore_mode: DISABLED
   buzzer:
     name: "Buzzer"
+    restore_mode: DISABLED
+
+  # Co `g`. BAT = UPS tu tat khi dang chay pin ma tai qua nho (vai % cong suat
+  # dinh muc). Day la ly do UPS tat sau vai giay moi lan mat dien du ac quy
+  # con day - do duoc 28/11: pin chi tut 0,2 V ma may van tat sau 5 giay.
+  # TAT co nay thi UPS chay pin den cung.
+  auto_off_no_load:
+    name: "Auto Off No Load"
     restore_mode: DISABLED
 
   # BAT/TAT ca may. Trang thai doc tu QMOD ('S' = Standby = dang tat).

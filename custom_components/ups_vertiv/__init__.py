@@ -27,6 +27,7 @@ from homeassistant.helpers.storage import Store
 
 from .alerts import DEFAULT_CONFIG, UpsAlertEngine, resolve_entities, send_notification
 from .buttons import UpsButtonEngine
+from .solar import UpsSolarEngine
 
 # Platform do integration nay tu tao entity
 PLATFORMS = ["switch", "button"]
@@ -115,6 +116,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             engine.refresh_tracking()
             if store.get("buttons"):
                 store["buttons"].refresh_tracking()
+            if store.get("solar"):
+                store["solar"].refresh_tracking()
 
         store["retrack_unsub"] = async_track_time_interval(
             hass, _retrack, RETRACK_INTERVAL
@@ -125,6 +128,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         buttons = UpsButtonEngine(hass)
         buttons.start()
         store["buttons"] = buttons
+
+    # Engine uu tien chay bang pack khi dien luoi dat
+    if not store.get("solar"):
+        solar = UpsSolarEngine(hass)
+        solar.start()
+        store["solar"] = solar
 
     # Cong tac bat/tat PC (Wake-on-LAN) la mot entity that, nen dashboard khac
     # va ca phan gan nut cong tac ngu canh deu dung lai duoc.
@@ -148,6 +157,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if store.get("buttons"):
         store["buttons"].stop()
         store["buttons"] = None
+    if store.get("solar"):
+        store["solar"].stop()
+        store["solar"] = None
 
     if PANEL_URL in hass.data.get(frontend.DATA_PANELS, {}):
         frontend.async_remove_panel(hass, PANEL_URL)
@@ -187,6 +199,8 @@ async def ws_save(hass: HomeAssistant, connection, msg) -> None:
         store["engine"].refresh_tracking()
     if store.get("buttons"):
         store["buttons"].refresh_tracking()
+    if store.get("solar"):
+        store["solar"].refresh_tracking()
     connection.send_result(msg["id"], {"ok": True})
 
 

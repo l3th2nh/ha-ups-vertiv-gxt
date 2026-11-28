@@ -73,6 +73,8 @@ class UpsVoltronic : public PollingComponent, public uart::UARTDevice {
 #ifdef USE_SWITCH
   void set_eco_switch(switch_::Switch *s) { eco_sw_ = s; }
   void set_buzzer_switch(switch_::Switch *s) { buzzer_sw_ = s; }
+  void set_autooff_switch(switch_::Switch *s) { autooff_sw_ = s; }
+  void set_flags_text(text_sensor::TextSensor *s) { flags_text_ = s; }
   void set_power_switch(switch_::Switch *s) { power_sw_ = s; }
 #endif
 
@@ -124,6 +126,9 @@ class UpsVoltronic : public PollingComponent, public uart::UARTDevice {
   bool     got_flags_{false};
   bool     eco_on_{false};
   bool     buzzer_on_{false};
+  // Co `g`: UPS TU TAT khi dang chay pin ma tai qua nho. Chinh no lam UPS
+  // tat sau vai giay moi lan mat dien, du ac quy con day.
+  bool     autooff_on_{false};
 
   // --- hang doi lenh ghi (chi can mot cho: nguoi dung bam rat thua) ---
   char     pending_[8]{0};
@@ -166,10 +171,14 @@ class UpsVoltronic : public PollingComponent, public uart::UARTDevice {
 #endif
 #ifdef USE_TEXT_SENSOR
   text_sensor::TextSensor *status_{nullptr};
+  // Nguyen chuoi QFLAG. Truoc day ca 64 bit bi vut di, chi giu 2 co -
+  // nen moi lan may hanh xu la thi khong co gi de lan.
+  text_sensor::TextSensor *flags_text_{nullptr};
 #endif
 #ifdef USE_SWITCH
   switch_::Switch *eco_sw_{nullptr};
   switch_::Switch *buzzer_sw_{nullptr};
+  switch_::Switch *autooff_sw_{nullptr};
   switch_::Switch *power_sw_{nullptr};
 #endif
 };

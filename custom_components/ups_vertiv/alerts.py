@@ -32,6 +32,8 @@ SUFFIX = {
     "load_power": ("sensor", "_load_power"),
     "status": ("sensor", "_status"),
     "fault": ("binary_sensor", "_fault"),
+    "battery_voltage": ("sensor", "_battery_voltage"),
+    "input_voltage": ("sensor", "_input_voltage"),
 }
 
 DEFAULT_CONFIG = {
@@ -53,6 +55,19 @@ DEFAULT_CONFIG = {
     # no dang sac. Chi khi nam duoi nguong qua lau moi la hong.
     "batt_low_mains": True,
     "batt_low_mains_after": 120,   # phut
+    # --- Uu tien chay bang pack khi dien luoi dat (xem solar.py) ---
+    # Ban ngay he mat troi ganh nen o cam cu bat; ban dem cat o cam de UPS
+    # song bang pack, den khi pack can thi noi lai luoi.
+    "solar_enabled": False,
+    "solar_day_start": "08:00",
+    "solar_day_end": "18:00",
+    # Nguong doc theo DIEN AP chu khong theo phan tram: phan tram cua UPS la
+    # bo dem thoi gian theo mo hinh chi-axit, khong dung voi LiFePO4.
+    # 24S LiFePO4: 78,0 V = 3,25 V/cell ~ 30%;  81,0 V = 3,375 V/cell.
+    "solar_batt_v_on": 78.0,
+    "solar_batt_v_off": 81.0,
+    "solar_night_recut": False,
+    "solar_notify_nogrid": True,
     # Bao khi CHINH MACH GIAM SAT chet. Day la kieu hong nguy hiem nhat:
     # he thong im lang va nguoi dung tuong minh van duoc bao ve.
     "offline": True,

@@ -18,7 +18,7 @@
 // Ky tu xuong dong cho hop thoai confirm. Viet bang fromCharCode vi chuoi
 // escape tung bi cong cu ghi file bien thanh xuong dong THAT, lam vo cu phap.
 const BR = String.fromCharCode(10);
-const UPS_CARD_VERSION = '4.16.0';
+const UPS_CARD_VERSION = '4.17.0';
 
 // Firmware chỉ đẩy MÃ (alias) tiếng Anh — toàn bộ phần chữ tiếng Việt nằm ở đây.
 // Muốn đổi câu chữ chỉ sửa một chỗ này, không phải nạp lại firmware.
@@ -1182,6 +1182,13 @@ class UpsPanelCard extends HTMLElement {
     $('set-pc-port').value = c.pc_port ?? 445;
     this._fillSelect($('set-pc-off'), this._targetChoices(),
       c.pc_off_entity || '', '— không tắt được —');
+    $('set-solar').checked = !!c.solar_enabled;
+    $('set-solar-start').value = c.solar_day_start || '08:00';
+    $('set-solar-end').value = c.solar_day_end || '18:00';
+    $('set-solar-von').value = c.solar_batt_v_on ?? 78;
+    $('set-solar-voff').value = c.solar_batt_v_off ?? 81;
+    $('set-solar-recut').checked = !!c.solar_night_recut;
+    $('set-solar-nogrid').checked = c.solar_notify_nogrid !== false;
     $('set-seq-cut').value = c.seq_cut || 'none';
     $('set-seq-wait').value = c.seq_wait ?? 180;
     $('set-seq-grace').value = c.seq_grace ?? 20;
@@ -1245,6 +1252,13 @@ class UpsPanelCard extends HTMLElement {
       pc_ip: $('set-pc-ip').value.trim(),
       pc_port: Number($('set-pc-port').value) || 445,
       pc_off_entity: $('set-pc-off').value,
+      solar_enabled: $('set-solar').checked,
+      solar_day_start: $('set-solar-start').value || '08:00',
+      solar_day_end: $('set-solar-end').value || '18:00',
+      solar_batt_v_on: Number($('set-solar-von').value) || 78,
+      solar_batt_v_off: Number($('set-solar-voff').value) || 81,
+      solar_night_recut: $('set-solar-recut').checked,
+      solar_notify_nogrid: $('set-solar-nogrid').checked,
       seq_cut: $('set-seq-cut').value,
       seq_wait: Math.max(30, Number($('set-seq-wait').value) || 180),
       seq_grace: Math.max(0, Number($('set-seq-grace').value) || 0),
@@ -1414,7 +1428,8 @@ class UpsPanelCard extends HTMLElement {
                margin-bottom:8px; }
         .row .lb { font-size:.85rem; color:var(--primary-text-color); }
         .row .hint { font-size:.72rem; color:var(--secondary-text-color); margin-top:2px; }
-        .row select, .row input[type=number], .row input[type=text] {
+        .row select, .row input[type=number], .row input[type=text],
+        .row input[type=time] {
           font-family:inherit; font-size:.85rem; padding:6px 8px; border-radius:6px;
           border:1px solid var(--divider-color); background:var(--card-background-color);
           color:var(--primary-text-color); max-width:100%;
@@ -1799,6 +1814,59 @@ class UpsPanelCard extends HTMLElement {
             <input type="number" id="set-seq-grace" min="0" max="300" step="5" style="width:84px">
           </div>
           <div class="hint" id="pc-warn" style="display:none"></div>
+
+          <div class="sec">Ưu tiên chạy bằng pack của UPS</div>
+          <div class="hint" style="margin-bottom:8px">Ban ngày điện mặt trời gánh
+            nên để ổ cắm bật, UPS vừa chạy vừa sạc đầy pack. Ban đêm phải mua điện
+            thật nên <b>cắt ổ cắm</b> cho UPS sống bằng pack, đến khi pack cạn thì
+            nối lại lưới.<br>
+            Chỉ chạy khi UPS đang bật — UPS tắt thì ổ cắm là đường duy nhất để sạc
+            pack ở chế độ chờ, nên không đụng vào.</div>
+          <div class="row">
+            <div class="lb">Bật tính năng này</div>
+            <input type="checkbox" id="set-solar">
+          </div>
+          <div class="row">
+            <div class="lb">Khung giờ có điện mặt trời</div>
+            <div style="display:flex;gap:6px;align-items:center">
+              <input type="time" id="set-solar-start" style="width:104px">
+              <span style="font-size:.8rem">→</span>
+              <input type="time" id="set-solar-end" style="width:104px">
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <div class="lb">Nối lại lưới khi pack xuống (V)</div>
+              <div class="hint">Đọc theo <b>điện áp</b> chứ không theo phần trăm:
+                phần trăm của UPS là bộ đếm thời gian theo mô hình chì-axit, không
+                đúng với LiFePO4. Hệ 24S: <b>78,0 V</b> ≈ 3,25 V/cell ≈ 30%.</div>
+            </div>
+            <input type="number" id="set-solar-von" min="60" max="90" step="0.5" style="width:84px">
+          </div>
+          <div class="row">
+            <div>
+              <div class="lb">Cắt lại khi pack sạc lên (V)</div>
+              <div class="hint">Chỉ dùng nếu bật mục dưới.</div>
+            </div>
+            <input type="number" id="set-solar-voff" min="60" max="90" step="0.5" style="width:84px">
+          </div>
+          <div class="row">
+            <div>
+              <div class="lb">Cắt lại trong đêm sau khi sạc đầy</div>
+              <div class="hint">Tắt (mặc định): đã nối lưới thì giữ tới sáng — một
+                chu kỳ xả mỗi đêm. Bật: xả thêm vòng nữa, tiết kiệm hơn nhưng pack
+                làm việc nhiều hơn.</div>
+            </div>
+            <input type="checkbox" id="set-solar-recut">
+          </div>
+          <div class="row">
+            <div>
+              <div class="lb">Báo khi nối lưới mà không có điện</div>
+              <div class="hint">Pack sắp cạn mà đầu vào UPS vẫn mất điện — tải sẽ
+                rớt khi pack hết.</div>
+            </div>
+            <input type="checkbox" id="set-solar-nogrid">
+          </div>
 
           <div class="sec">Nút bấm vật lý</div>
           <div class="hint" style="margin-bottom:8px">Công tắc ngữ cảnh là thiết bị

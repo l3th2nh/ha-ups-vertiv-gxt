@@ -435,6 +435,41 @@ không có gì đang nghe sẵn. Hai đường thực tế:
   Bật nó, tạo khoá, rồi một `shell_command` trong HA chạy `ssh user@máy "shutdown /s /t 0"`,
   bọc lại thành `script.tat_pc` và chọn script đó ở ô *Cách TẮT máy*.
 
+### Ưu tiên chạy bằng pack của UPS khi điện lưới đắt
+
+Nhà có điện mặt trời: ban ngày lưới ~0 W nên điện cấp cho UPS gần như miễn phí; ban đêm
+pin nhà cạn lúc ~21h và **38/38 giờ đêm đều phải mua điện** (đo 3 ngày: trung bình 637 W).
+
+**Cài đặt → Ưu tiên chạy bằng pack của UPS**:
+
+| Tình huống | Hành động |
+|---|---|
+| UPS đang tắt | không đụng vào — lúc đó ổ cắm là đường duy nhất sạc pack ở chế độ chờ |
+| Trong khung giờ nắng, UPS bật | **bật ổ cắm** — vừa chạy vừa sạc đầy pack |
+| Ngoài khung giờ, UPS bật | **cắt ổ cắm** — UPS sống bằng pack |
+| Pack ≤ ngưỡng | **nối lại lưới**, giữ tới sáng (hoặc cắt lại nếu bật tuỳ chọn) |
+| Nối lưới mà đầu vào vẫn mất điện | **thông báo điện thoại** |
+
+> ⚠️ **Ngưỡng đọc theo ĐIỆN ÁP, không theo phần trăm.** Phần trăm của UPS là một bộ đếm
+> thời gian theo mô hình chì-axit — đo được là nó đi lên **1% mỗi 143 giây** bất kể điện
+> áp thật. Pack ở đây là LiFePO4 24S với đường cong rất phẳng, nên con số phần trăm của
+> UPS vô nghĩa với nó. Hệ 24S: `78,0 V` ≈ 3,25 V/cell ≈ 30%.
+
+Bốn chặn an toàn trước khi cắt ổ cắm — thiếu một cái là tải rớt:
+
+- UPS đang báo lỗi
+- Cờ **`g`** (tự tắt khi không tải) đang bật — UPS sẽ tắt sau vài giây
+- Điện áp pack đã ở dưới ngưỡng
+- Không đọc được trạng thái UPS
+
+Cờ `g` đọc từ `sensor.…_flags_raw`, là **nguyên chuỗi `QFLAG`** do firmware đẩy lên. Trước
+đây firmware chỉ giữ 2 cờ trong cả chuỗi nên mỗi lần máy hành xử lạ là không có gì để lần;
+giờ xem được hết. Ví dụ đọc được trên máy này:
+
+```
+EpbrhczDoavegfjlm      chữ sau D là các cờ đang TẮT -> `g` vốn đã tắt sẵn
+```
+
 ### Gán nút công tắc ngữ cảnh
 
 Công tắc ngữ cảnh (scene switch) **không điều khiển được** — và không phải lỗi gì cả, nó

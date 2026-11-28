@@ -307,7 +307,12 @@ void UpsVoltronic::parse_flags_(const char *reply) {
   size_t on_len = d - reply - 1;          // cac chu giua 'E' va 'D'
   this->eco_on_    = memchr(reply + 1, 'e', on_len) != nullptr;
   this->buzzer_on_ = memchr(reply + 1, 'a', on_len) != nullptr;
+  this->autooff_on_ = memchr(reply + 1, 'g', on_len) != nullptr;
   this->got_flags_ = true;
+#ifdef USE_TEXT_SENSOR
+  // Day ca chuoi len HA: xem duoc MOI co, khong phai doan tu hanh vi.
+  if (this->flags_text_) this->flags_text_->publish_state(reply);
+#endif
   this->publish_flags_();
 }
 
@@ -315,6 +320,7 @@ void UpsVoltronic::publish_flags_() {
 #ifdef USE_SWITCH
   if (this->eco_sw_)    this->eco_sw_->publish_state(this->eco_on_);
   if (this->buzzer_sw_) this->buzzer_sw_->publish_state(this->buzzer_on_);
+  if (this->autooff_sw_) this->autooff_sw_->publish_state(this->autooff_on_);
 #endif
 }
 

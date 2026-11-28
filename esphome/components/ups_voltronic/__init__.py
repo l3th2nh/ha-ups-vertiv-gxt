@@ -43,6 +43,9 @@ CONF_UPS_POWER = "ups_power"
 FLAG_SWITCHES = {
     "eco_mode": ("set_eco_switch", "e"),
     "buzzer": ("set_buzzer_switch", "a"),
+    # Co `g`: tu tat khi chay pin ma tai qua nho. Bat san tu nha may, va
+    # chinh no lam UPS tat sau vai giay moi lan mat dien du ac quy con day.
+    "auto_off_no_load": ("set_autooff_switch", "g"),
 }
 
 CONF_RATED_WATTS = "rated_watts"
@@ -169,6 +172,8 @@ BINARY_SENSORS = {
 
 TEXT_SENSORS = {
     "status": ("set_status", text_sensor.text_sensor_schema(icon="mdi:power-plug")),
+    "flags_raw": ("set_flags_text",
+                  text_sensor.text_sensor_schema(icon="mdi:flag-outline")),
 }
 
 _schema = {
