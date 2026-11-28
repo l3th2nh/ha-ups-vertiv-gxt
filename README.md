@@ -435,6 +435,34 @@ không có gì đang nghe sẵn. Hai đường thực tế:
   Bật nó, tạo khoá, rồi một `shell_command` trong HA chạy `ssh user@máy "shutdown /s /t 0"`,
   bọc lại thành `script.tat_pc` và chọn script đó ở ô *Cách TẮT máy*.
 
+### Phần trăm pin theo điện áp pack
+
+Phần trăm UPS tự báo là một **bộ đếm thời gian**, không phải phép đo. Đo trên chính máy
+này: sau mỗi lần xả, nó đi lên **đúng 1% mỗi 143 giây** bất kể điện áp thật — tức nó đếm
+giờ sạc. Với bộ ắc quy chì gốc thì tạm dùng; với pack LiFePO4 thì vô nghĩa.
+
+`sensor.ups_vertiv_pack_soc` ([pack.py](custom_components/ups_vertiv/pack.py)) suy phần
+trăm từ **điện áp**, và là nguồn chung cho cả panel lẫn thông báo nên hai chỗ không thể
+lệch nhau. Số cell nối tiếp đặt trong Cài đặt (24 cho pack 24S, 6 cho bộ chì 12 V).
+
+Bảng điện áp **nghỉ** cho LiFePO4, nội suy tuyến tính giữa các mốc:
+
+| V/cell | 2,50 | 3,00 | 3,20 | 3,22 | 3,25 | 3,26 | 3,27 | 3,30 | 3,32 | 3,35 | 3,40 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| % | 0 | 10 | 20 | 30 | 40 | 50 | 60 | 70 | 80 | 90 | 100 |
+| 24S | 60,0 | 72,0 | 76,8 | 77,3 | 78,0 | 78,2 | 78,5 | 79,2 | 79,7 | 80,4 | 81,6 |
+
+> ⚠️ **Đường cong LiFePO4 rất phẳng.** Khoảng 3,20–3,35 V/cell trải gần 70% dung lượng,
+> nên ở vùng giữa sai số có thể **±15–20%**. Nó chỉ đáng tin ở hai đầu — gần đầy (điện áp
+> bật lên nhanh trên 3,40 V/cell) và gần cạn (sụt nhanh dưới 3,15 V/cell). Mà hai đầu lại
+> đúng là chỗ cần cảnh báo, nên vẫn hơn hẳn một bộ đếm thời gian.
+>
+> Đây là điện áp **nghỉ**: đang xả thì đọc thấp hơn thực tế, đang sạc thì cao hơn. Không
+> bù được vì UPS không báo dòng qua pack.
+
+Panel hiện con số theo điện áp làm chính, và vẫn giữ con số UPS tự báo ở dòng phụ bên dưới
+để đối chiếu. Thông báo cũng kèm điện áp, ví dụ *"Pin UPS còn 42% (77,9 V)"*.
+
 ### Ưu tiên chạy bằng pack của UPS khi điện lưới đắt
 
 Nhà có điện mặt trời: ban ngày lưới ~0 W nên điện cấp cho UPS gần như miễn phí; ban đêm
@@ -453,7 +481,7 @@ pin nhà cạn lúc ~21h và **38/38 giờ đêm đều phải mua điện** (đ
 > ⚠️ **Ngưỡng đọc theo ĐIỆN ÁP, không theo phần trăm.** Phần trăm của UPS là một bộ đếm
 > thời gian theo mô hình chì-axit — đo được là nó đi lên **1% mỗi 143 giây** bất kể điện
 > áp thật. Pack ở đây là LiFePO4 24S với đường cong rất phẳng, nên con số phần trăm của
-> UPS vô nghĩa với nó. Hệ 24S: `78,0 V` ≈ 3,25 V/cell ≈ 30%.
+> UPS vô nghĩa với nó. Hệ 24S: `77,3 V` ≈ 3,22 V/cell ≈ 30% (78,0 V là ~40%).
 
 Bốn chặn an toàn trước khi cắt ổ cắm — thiếu một cái là tải rớt:
 

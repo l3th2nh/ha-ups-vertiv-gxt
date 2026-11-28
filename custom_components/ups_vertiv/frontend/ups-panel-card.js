@@ -18,7 +18,7 @@
 // Ky tu xuong dong cho hop thoai confirm. Viet bang fromCharCode vi chuoi
 // escape tung bi cong cu ghi file bien thanh xuong dong THAT, lam vo cu phap.
 const BR = String.fromCharCode(10);
-const UPS_CARD_VERSION = '4.17.0';
+const UPS_CARD_VERSION = '4.18.0';
 
 // Firmware chỉ đẩy MÃ (alias) tiếng Anh — toàn bộ phần chữ tiếng Việt nằm ở đây.
 // Muốn đổi câu chữ chỉ sửa một chỗ này, không phải nạp lại firmware.
@@ -1182,6 +1182,8 @@ class UpsPanelCard extends HTMLElement {
     $('set-pc-port').value = c.pc_port ?? 445;
     this._fillSelect($('set-pc-off'), this._targetChoices(),
       c.pc_off_entity || '', '— không tắt được —');
+    $('set-pack-soc').checked = c.pack_soc_enabled !== false;
+    $('set-pack-cells').value = c.pack_cells ?? 24;
     $('set-solar').checked = !!c.solar_enabled;
     $('set-solar-start').value = c.solar_day_start || '08:00';
     $('set-solar-end').value = c.solar_day_end || '18:00';
@@ -1252,6 +1254,8 @@ class UpsPanelCard extends HTMLElement {
       pc_ip: $('set-pc-ip').value.trim(),
       pc_port: Number($('set-pc-port').value) || 445,
       pc_off_entity: $('set-pc-off').value,
+      pack_soc_enabled: $('set-pack-soc').checked,
+      pack_cells: Math.max(1, Number($('set-pack-cells').value) || 24),
       solar_enabled: $('set-solar').checked,
       solar_day_start: $('set-solar-start').value || '08:00',
       solar_day_end: $('set-solar-end').value || '18:00',
@@ -1353,6 +1357,9 @@ class UpsPanelCard extends HTMLElement {
         .arrow.live { color:#2e7d32; }
         .arrow.batt { color:#ef6c00; }
 
+        .batt-sub { margin-top:6px; font-size:.74rem; line-height:1.5;
+                    color:var(--secondary-text-color); }
+        .batt-sub b { color:var(--primary-text-color); }
         .batt-wrap { margin-bottom:16px; }
         .batt-top { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:6px; }
         .batt-pct { font-size:1.5rem; font-weight:700; color:var(--primary-text-color); }
@@ -1587,6 +1594,7 @@ class UpsPanelCard extends HTMLElement {
               <div class="batt-rt"  id="b-rt">--</div>
             </div>
             <div class="bar"><i id="b-bar" style="width:0%"></i></div>
+            <div class="batt-sub" id="b-sub"></div>
           </div>
 
           <div class="grid">
@@ -1814,6 +1822,26 @@ class UpsPanelCard extends HTMLElement {
             <input type="number" id="set-seq-grace" min="0" max="300" step="5" style="width:84px">
           </div>
           <div class="hint" id="pc-warn" style="display:none"></div>
+
+          <div class="sec">Phần trăm pin theo điện áp</div>
+          <div class="hint" style="margin-bottom:8px">Phần trăm UPS tự báo là một
+            <b>bộ đếm thời gian</b> theo mô hình chì-axit — đo được là nó đi lên 1%
+            mỗi 143 giây bất kể điện áp thật. Với pack LiFePO4 thì con số đó vô
+            nghĩa. Bật mục này để panel và thông báo dùng số suy ra từ điện áp.<br>
+            Lưu ý đường cong LiFePO4 rất phẳng: trong vùng giữa sai số có thể
+            ±15–20%, nhưng <b>gần đầy và gần cạn thì đáng tin</b> — đúng chỗ cần
+            cảnh báo.</div>
+          <div class="row">
+            <div class="lb">Dùng % theo điện áp pack</div>
+            <input type="checkbox" id="set-pack-soc">
+          </div>
+          <div class="row">
+            <div>
+              <div class="lb">Số cell nối tiếp</div>
+              <div class="hint">Pack 24S LiFePO4 → 24. Bộ ắc quy chì 6 bình 12 V → 6.</div>
+            </div>
+            <input type="number" id="set-pack-cells" min="1" max="64" style="width:84px">
+          </div>
 
           <div class="sec">Ưu tiên chạy bằng pack của UPS</div>
           <div class="hint" style="margin-bottom:8px">Ban ngày điện mặt trời gánh
@@ -2245,9 +2273,31 @@ class UpsPanelCard extends HTMLElement {
     $('a2').className = 'arrow' + (offline ? '' : (onBattery ? ' batt' : ' live'));
 
     // --- pin ---
-    const pct = this._num('battery_percent', 0);
+    // Phan tram UPS tu bao la mot BO DEM THOI GIAN theo mo hinh chi-axit: đo
+    // được là nó đi lên 1% mỗi 143 giây bất kể điện áp thật. Với pack LiFePO4
+    // thì vô nghĩa, nên ưu tiên con số suy ra từ điện áp khi có.
+    const upsPct = this._num('battery_percent', 0);
+    const packEnt = this._hass.states[this._id('sensor', 'pack_soc')];
+    let packPct = null;
+    let cellV = null;
+    if (packEnt && !['unknown', 'unavailable'].includes(packEnt.state)) {
+      const v = Number(packEnt.state);
+      if (Number.isFinite(v)) packPct = Math.round(v);
+      const a = packEnt.attributes || {};
+      if (Number.isFinite(Number(a.volt_moi_cell))) cellV = Number(a.volt_moi_cell);
+    }
+    const pct = packPct !== null ? packPct : upsPct;
     const rt = this._num('runtime_minutes', 0);
     $('b-pct').textContent = pct === null ? '--' : `${pct}%`;
+
+    const sub = [];
+    if (packPct !== null) {
+      sub.push(`theo <b>điện áp pack</b>${cellV !== null ? ` · ${cellV.toFixed(3)} V/cell` : ''}`);
+      if (upsPct !== null) sub.push(`UPS tự báo ${upsPct}%`);
+    } else if (upsPct !== null) {
+      sub.push('theo <b>bộ đếm của UPS</b> — bật "% theo điện áp pack" trong Cài đặt để chính xác hơn');
+    }
+    $('b-sub').innerHTML = sub.join(' · ');
     $('b-rt').textContent = rt === null
       ? 'Thời gian dự phòng: --'
       : `Dự phòng ~${rt >= 60 ? `${Math.floor(rt / 60)} giờ ${rt % 60} phút` : `${rt} phút`}`;

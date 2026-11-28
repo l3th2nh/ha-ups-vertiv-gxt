@@ -17,6 +17,9 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 
 from .const import DOMAIN, PANEL_URL
 
+# Entity do sensor.py tao ra - phan tram suy tu dien ap pack
+PACK_SOC_ENTITY = "sensor.ups_vertiv_pack_soc"
+
 _LOGGER = logging.getLogger(__name__)
 
 # Khoá dùng để dò tiền tố: đủ hiếm để không đụng entity khác trong nhà
@@ -63,11 +66,17 @@ DEFAULT_CONFIG = {
     "solar_day_end": "18:00",
     # Nguong doc theo DIEN AP chu khong theo phan tram: phan tram cua UPS la
     # bo dem thoi gian theo mo hinh chi-axit, khong dung voi LiFePO4.
-    # 24S LiFePO4: 78,0 V = 3,25 V/cell ~ 30%;  81,0 V = 3,375 V/cell.
-    "solar_batt_v_on": 78.0,
+    # Theo bang trong pack.py, he 24S: 77,28 V = 3,22 V/cell ~ 30%.
+    # (78,0 V tuong ung ~40%, khong phai 30% nhu ghi nham truoc day.)
+    "solar_batt_v_on": 77.3,
     "solar_batt_v_off": 81.0,
     "solar_night_recut": False,
     "solar_notify_nogrid": True,
+    # --- Phan tram pin suy ra tu DIEN AP pack (xem pack.py) ---
+    # Phan tram cua UPS la bo dem thoi gian theo mo hinh chi-axit, vo nghia voi
+    # pack LiFePO4. Bat cai nay thi canh bao va panel dung con so theo dien ap.
+    "pack_soc_enabled": True,
+    "pack_cells": 24,
     # Bao khi CHINH MACH GIAM SAT chet. Day la kieu hong nguy hiem nhat:
     # he thong im lang va nguoi dung tuong minh van duoc bao ve.
     "offline": True,
@@ -277,7 +286,10 @@ class UpsAlertEngine:
             st = self.hass.states.get(ents["on_battery"])
             if st and st.state in ("on", "off"):
                 self._last_on_batt = st.state == "on"
-        watch = [ents["on_battery"], ents["battery"], ents["outlet_p1"], ents["fault"]]
+        # Theo doi ca dien ap: phan tram dung cho canh bao duoc suy ra tu no,
+        # nen chi bam vao entity "battery" thi se bo lo nhip cap nhat.
+        watch = [ents["on_battery"], ents["battery"], ents["outlet_p1"],
+                 ents["fault"], ents["battery_voltage"]]
         self._unsub = async_track_state_change_event(self.hass, watch, self._on_change)
         _LOGGER.info("UPS: đang theo dõi cảnh báo trên %s", ", ".join(watch))
 
@@ -298,14 +310,15 @@ class UpsAlertEngine:
         self._lowmains_unsub = None
         self._lowmains_notified = True
         cfg = self.cfg
-        pin = _num(self.hass, self._ents.get("battery"))
+        pin, pin_tu_dien_ap, pack_volts = self._batt_pct()
+        vsuffix = f" ({pack_volts:.1f} V)" if (pin_tu_dien_ap and pack_volts) else ""
         mins = int(cfg.get("batt_low_mains_after", 120))
         _LOGGER.warning("UPS: pin %s%% suot %s phut du dang co dien luoi", pin, mins)
         if not cfg.get("batt_low_mains"):
             return
         await send_notification(
             self.hass, cfg.get("service", ""),
-            f"🔌 Pin UPS vẫn {pin:.0f}% dù đang có điện lưới"
+            f"🔌 Pin UPS vẫn {pin:.0f}%{vsuffix} dù đang có điện lưới"
             if pin is not None else "🔌 Pin UPS thấp dù đang có điện lưới",
             f"Đã {mins} phút mà pin không lên. Sạc có thể không hoạt động, hoặc "
             "UPS đang chốt lỗi ắc quy. Lúc này UPS KHÔNG dự phòng được gì.",
@@ -334,6 +347,22 @@ class UpsAlertEngine:
             "không, và nguồn có đang lấy từ dãy OUTPUT (không phải ổ P1) không.",
             "ups_mach", "#ff9800",
         )
+
+    def _batt_pct(self):
+        """(phan tram, co phai tu dien ap khong, dien ap pack).
+
+        Uu tien con so suy ra tu DIEN AP. Phan tram cua UPS la bo dem thoi gian
+        theo mo hinh chi-axit - do duoc la no di len 1% moi 143 giay bat ke dien
+        ap that - nen voi pack LiFePO4 no chi la mot cai dong ho, khong phai so do.
+        """
+        volts = _num(self.hass, self._ents.get("battery_voltage"))
+        st = self.hass.states.get(PACK_SOC_ENTITY)
+        if st is not None and st.state not in ("", "unknown", "unavailable"):
+            try:
+                return float(st.state), True, volts
+            except ValueError:
+                pass
+        return _num(self.hass, self._ents.get("battery")), False, volts
 
     @callback
     def _on_change(self, event) -> None:
@@ -385,7 +414,8 @@ class UpsAlertEngine:
         e = self._ents
         svc = cfg.get("service", "")
 
-        pin = _num(self.hass, e.get("battery"))
+        pin, pin_tu_dien_ap, pack_volts = self._batt_pct()
+        vsuffix = f" ({pack_volts:.1f} V)" if (pin_tu_dien_ap and pack_volts) else ""
         runtime = _num(self.hass, e.get("runtime"))
         watt = _num(self.hass, e.get("load_power"))
 
@@ -458,7 +488,7 @@ class UpsAlertEngine:
                     )
             return
 
-        if eid == e.get("battery"):
+        if eid in (e.get("battery"), e.get("battery_voltage")):
             on_batt = self.hass.states.get(e.get("on_battery", ""))
             on_mains = bool(on_batt) and on_batt.state == "off"
             crit_now = float(cfg.get("batt_crit_at", 25))
@@ -482,7 +512,7 @@ class UpsAlertEngine:
                         if cfg.get("batt_low_mains"):
                             await send_notification(
                                 self.hass, svc,
-                                f"✅ Pin UPS đã sạc lên {pin:.0f}%",
+                                f"✅ Pin UPS đã sạc lên {pin:.0f}%{vsuffix}",
                                 f"Dự phòng khoảng {fmt(runtime, 'phút')}.",
                                 "ups_sac", "#4caf50",
                             )
@@ -500,7 +530,7 @@ class UpsAlertEngine:
                 self._warned = True   # đã tới mức nguy cấp thì bỏ qua mức cảnh báo
                 await send_notification(
                     self.hass, svc,
-                    f"🚨 Pin UPS còn {pin:.0f}% — máy tính sắp tự tắt",
+                    f"🚨 Pin UPS còn {pin:.0f}%{vsuffix} — máy tính sắp tự tắt",
                     f"Máy tính sẽ tự tắt an toàn khi chạm ngưỡng đã đặt. "
                     f"Dự phòng khoảng {fmt(runtime, 'phút')}.",
                     "ups_pin", "#f44336",
@@ -509,7 +539,7 @@ class UpsAlertEngine:
                 self._warned = True
                 await send_notification(
                     self.hass, svc,
-                    f"🔋 Pin UPS còn {pin:.0f}%",
+                    f"🔋 Pin UPS còn {pin:.0f}%{vsuffix}",
                     f"Vẫn đang mất điện. Dự phòng khoảng {fmt(runtime, 'phút')} nữa.",
                     "ups_pin", "#ff9800",
                 )

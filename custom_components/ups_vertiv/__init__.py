@@ -30,7 +30,7 @@ from .buttons import UpsButtonEngine
 from .solar import UpsSolarEngine
 
 # Platform do integration nay tu tao entity
-PLATFORMS = ["switch", "button"]
+PLATFORMS = ["switch", "button", "sensor"]
 from .const import (
     CARD_JS,
     DOMAIN,
