@@ -17,7 +17,7 @@ from homeassistant.helpers.event import async_call_later, async_track_state_chan
 
 from .const import DOMAIN, PANEL_URL
 
-# Entity do sensor.py tao ra - phan tram suy tu dien ap pack
+# Entity do sensor.py tao ra - phan tram tu bo dem coulomb
 PACK_SOC_ENTITY = "sensor.ups_vertiv_pack_soc"
 
 _LOGGER = logging.getLogger(__name__)
@@ -68,6 +68,10 @@ DEFAULT_CONFIG = {
     # bo dem thoi gian theo mo hinh chi-axit, khong dung voi LiFePO4.
     # Theo bang trong pack.py, he 24S: 77,28 V = 3,22 V/cell ~ 30%.
     # (78,0 V tuong ung ~40%, khong phai 30% nhu ghi nham truoc day.)
+    # Uu tien nguong theo PHAN TRAM tu bo dem coulomb; dien ap chi la duong lui
+    # khi bo dem chua san sang.
+    "solar_batt_soc_on": 30,
+    "solar_batt_soc_off": 80,
     "solar_batt_v_on": 77.3,
     "solar_batt_v_off": 81.0,
     "solar_night_recut": False,
@@ -77,6 +81,13 @@ DEFAULT_CONFIG = {
     # pack LiFePO4. Bat cai nay thi canh bao va panel dung con so theo dien ap.
     "pack_soc_enabled": True,
     "pack_cells": 24,
+    # Bo dem coulomb - xem sensor.py. Dung luong danh dinh 24 x 3,2 V x 15 Ah.
+    "pack_capacity_wh": 1152,
+    "pack_discharge_eff": 0.86,   # hieu suat nghich luu khi chay pin
+    "pack_idle_w": 80,            # UPS tu tieu thu khi chay pin
+    "pack_charge_w": 150,         # uoc luong cong suat sac (do duoc ~156 W)
+    "pack_full_v_cell": 3.40,     # giu muc nay du lau thi chot 100%
+    "pack_full_minutes": 10,
     # Bao khi CHINH MACH GIAM SAT chet. Day la kieu hong nguy hiem nhat:
     # he thong im lang va nguoi dung tuong minh van duoc bao ve.
     "offline": True,
@@ -349,9 +360,9 @@ class UpsAlertEngine:
         )
 
     def _batt_pct(self):
-        """(phan tram, co phai tu dien ap khong, dien ap pack).
+        """(phan tram, co phai tu pack khong, dien ap pack).
 
-        Uu tien con so suy ra tu DIEN AP. Phan tram cua UPS la bo dem thoi gian
+        Uu tien con so cua BO DEM COULOMB. Phan tram cua UPS la bo dem thoi gian
         theo mo hinh chi-axit - do duoc la no di len 1% moi 143 giay bat ke dien
         ap that - nen voi pack LiFePO4 no chi la mot cai dong ho, khong phai so do.
         """
@@ -363,6 +374,17 @@ class UpsAlertEngine:
             except ValueError:
                 pass
         return _num(self.hass, self._ents.get("battery")), False, volts
+
+    def _pack_runtime(self):
+        """So phut du phong tu bo dem coulomb. None neu chua tinh duoc."""
+        st = self.hass.states.get(PACK_SOC_ENTITY)
+        if st is None:
+            return None
+        try:
+            val = float(st.attributes.get("runtime_phut"))
+        except (TypeError, ValueError):
+            return None
+        return val if val > 0 else None
 
     @callback
     def _on_change(self, event) -> None:
@@ -416,7 +438,11 @@ class UpsAlertEngine:
 
         pin, pin_tu_dien_ap, pack_volts = self._batt_pct()
         vsuffix = f" ({pack_volts:.1f} V)" if (pin_tu_dien_ap and pack_volts) else ""
-        runtime = _num(self.hass, e.get("runtime"))
+        # So phut du phong cua UPS cung tinh tu mo hinh chi-axit nen sai cung
+        # mot cho; dung con so cua bo dem khi co, de thong bao khong lech panel.
+        runtime = self._pack_runtime()
+        if runtime is None:
+            runtime = _num(self.hass, e.get("runtime"))
         watt = _num(self.hass, e.get("load_power"))
 
         def fmt(v, unit, digits=0):

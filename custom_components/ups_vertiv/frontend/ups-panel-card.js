@@ -18,7 +18,7 @@
 // Ky tu xuong dong cho hop thoai confirm. Viet bang fromCharCode vi chuoi
 // escape tung bi cong cu ghi file bien thanh xuong dong THAT, lam vo cu phap.
 const BR = String.fromCharCode(10);
-const UPS_CARD_VERSION = '4.18.0';
+const UPS_CARD_VERSION = '4.19.0';
 
 // Firmware chỉ đẩy MÃ (alias) tiếng Anh — toàn bộ phần chữ tiếng Việt nằm ở đây.
 // Muốn đổi câu chữ chỉ sửa một chỗ này, không phải nạp lại firmware.
@@ -1183,6 +1183,14 @@ class UpsPanelCard extends HTMLElement {
     this._fillSelect($('set-pc-off'), this._targetChoices(),
       c.pc_off_entity || '', '— không tắt được —');
     $('set-pack-soc').checked = c.pack_soc_enabled !== false;
+    $('set-pack-cap').value = c.pack_capacity_wh ?? 1152;
+    $('set-pack-eff').value = c.pack_discharge_eff ?? 0.86;
+    $('set-pack-idle').value = c.pack_idle_w ?? 80;
+    $('set-pack-chg').value = c.pack_charge_w ?? 150;
+    $('set-pack-fullv').value = c.pack_full_v_cell ?? 3.4;
+    $('set-pack-fullm').value = c.pack_full_minutes ?? 10;
+    $('set-solar-socon').value = c.solar_batt_soc_on ?? 30;
+    $('set-solar-socoff').value = c.solar_batt_soc_off ?? 80;
     $('set-pack-cells').value = c.pack_cells ?? 24;
     $('set-solar').checked = !!c.solar_enabled;
     $('set-solar-start').value = c.solar_day_start || '08:00';
@@ -1255,6 +1263,14 @@ class UpsPanelCard extends HTMLElement {
       pc_port: Number($('set-pc-port').value) || 445,
       pc_off_entity: $('set-pc-off').value,
       pack_soc_enabled: $('set-pack-soc').checked,
+      pack_capacity_wh: Math.max(50, Number($('set-pack-cap').value) || 1152),
+      pack_discharge_eff: Math.min(1, Math.max(0.5, Number($('set-pack-eff').value) || 0.86)),
+      pack_idle_w: Math.max(0, Number($('set-pack-idle').value) || 0),
+      pack_charge_w: Math.max(0, Number($('set-pack-chg').value) || 0),
+      pack_full_v_cell: Number($('set-pack-fullv').value) || 3.4,
+      pack_full_minutes: Math.max(1, Number($('set-pack-fullm').value) || 10),
+      solar_batt_soc_on: Math.max(5, Number($('set-solar-socon').value) || 30),
+      solar_batt_soc_off: Math.max(10, Number($('set-solar-socoff').value) || 80),
       pack_cells: Math.max(1, Number($('set-pack-cells').value) || 24),
       solar_enabled: $('set-solar').checked,
       solar_day_start: $('set-solar-start').value || '08:00',
@@ -1823,7 +1839,7 @@ class UpsPanelCard extends HTMLElement {
           </div>
           <div class="hint" id="pc-warn" style="display:none"></div>
 
-          <div class="sec">Phần trăm pin theo điện áp</div>
+          <div class="sec">Phần trăm pin theo pack</div>
           <div class="hint" style="margin-bottom:8px">Phần trăm UPS tự báo là một
             <b>bộ đếm thời gian</b> theo mô hình chì-axit — đo được là nó đi lên 1%
             mỗi 143 giây bất kể điện áp thật. Với pack LiFePO4 thì con số đó vô
@@ -1841,6 +1857,44 @@ class UpsPanelCard extends HTMLElement {
               <div class="hint">Pack 24S LiFePO4 → 24. Bộ ắc quy chì 6 bình 12 V → 6.</div>
             </div>
             <input type="number" id="set-pack-cells" min="1" max="64" style="width:84px">
+          </div>
+          <div class="row">
+            <div>
+              <div class="lb">Dung lượng pack (Wh)</div>
+              <div class="hint">24 cell × 3,2 V × 15 Ah = <b>1152 Wh</b>.</div>
+            </div>
+            <input type="number" id="set-pack-cap" min="50" max="20000" step="10" style="width:94px">
+          </div>
+          <div class="row">
+            <div>
+              <div class="lb">Hiệu suất khi xả · UPS tự dùng (W)</div>
+              <div class="hint">Công suất rút khỏi pack = tải ÷ hiệu suất + phần
+                UPS tự dùng. Đo được trên máy này: tải 149 W → pack cấp ~253 W.</div>
+            </div>
+            <div style="display:flex;gap:6px">
+              <input type="number" id="set-pack-eff" min="0.5" max="1" step="0.01" style="width:70px">
+              <input type="number" id="set-pack-idle" min="0" max="500" step="5" style="width:70px">
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <div class="lb">Công suất sạc ước lượng (W)</div>
+              <div class="hint">Chiều sạc không đo được: công suất ổ cắm trừ tải
+                lẫn cả tổn hao nghịch lưu. Con số này chỉ để lấp giữa hai lần
+                chốt — đo được ~156 W.</div>
+            </div>
+            <input type="number" id="set-pack-chg" min="0" max="2000" step="10" style="width:94px">
+          </div>
+          <div class="row">
+            <div>
+              <div class="lb">Chốt 100% khi đạt (V/cell) trong (phút)</div>
+              <div class="hint">Giữ mức float đủ lâu thì coi là đầy và xoá sai số
+                tích luỹ. LiFePO4: 3,40 V/cell.</div>
+            </div>
+            <div style="display:flex;gap:6px">
+              <input type="number" id="set-pack-fullv" min="3" max="4" step="0.01" style="width:70px">
+              <input type="number" id="set-pack-fullm" min="1" max="120" step="1" style="width:70px">
+            </div>
           </div>
 
           <div class="sec">Ưu tiên chạy bằng pack của UPS</div>
@@ -1864,7 +1918,21 @@ class UpsPanelCard extends HTMLElement {
           </div>
           <div class="row">
             <div>
-              <div class="lb">Nối lại lưới khi pack xuống (V)</div>
+              <div class="lb">Nối lại lưới khi pack xuống (%)</div>
+              <div class="hint">Lấy từ bộ đếm coulomb. Ô điện áp bên dưới chỉ là
+                đường lui khi bộ đếm chưa sẵn sàng.</div>
+            </div>
+            <input type="number" id="set-solar-socon" min="5" max="95" step="5" style="width:84px">
+          </div>
+          <div class="row">
+            <div>
+              <div class="lb">Cắt lại khi pack lên (%)</div>
+            </div>
+            <input type="number" id="set-solar-socoff" min="10" max="100" step="5" style="width:84px">
+          </div>
+          <div class="row">
+            <div>
+              <div class="lb">Đường lui: nối lại lưới khi pack xuống (V)</div>
               <div class="hint">Đọc theo <b>điện áp</b> chứ không theo phần trăm:
                 phần trăm của UPS là bộ đếm thời gian theo mô hình chì-axit, không
                 đúng với LiFePO4. Hệ 24S: <b>78,0 V</b> ≈ 3,25 V/cell ≈ 30%.</div>
@@ -2287,15 +2355,23 @@ class UpsPanelCard extends HTMLElement {
       if (Number.isFinite(Number(a.volt_moi_cell))) cellV = Number(a.volt_moi_cell);
     }
     const pct = packPct !== null ? packPct : upsPct;
-    const rt = this._num('runtime_minutes', 0);
+    // Số phút dự phòng của UPS tính từ mô hình chì-axit nên cũng sai; dùng
+    // con số từ bộ đếm khi có.
+    const packRt = Number((packEnt && packEnt.attributes || {}).runtime_phut);
+    const rt = Number.isFinite(packRt) && packRt > 0
+      ? packRt : this._num('runtime_minutes', 0);
     $('b-pct').textContent = pct === null ? '--' : `${pct}%`;
 
+    const pa = (packEnt && packEnt.attributes) || {};
     const sub = [];
     if (packPct !== null) {
-      sub.push(`theo <b>điện áp pack</b>${cellV !== null ? ` · ${cellV.toFixed(3)} V/cell` : ''}`);
+      sub.push(`<b>${pa.cach_tinh || 'bộ đếm coulomb'}</b>`);
+      if (Number.isFinite(Number(pa.con_lai_wh))) sub.push(`${Math.round(pa.con_lai_wh)} Wh`);
+      if (cellV !== null) sub.push(`${cellV.toFixed(3)} V/cell`);
+      if (Number.isFinite(Number(pa.dang_rut_w))) sub.push(`đang rút ${Math.round(pa.dang_rut_w)} W`);
       if (upsPct !== null) sub.push(`UPS tự báo ${upsPct}%`);
     } else if (upsPct !== null) {
-      sub.push('theo <b>bộ đếm của UPS</b> — bật "% theo điện áp pack" trong Cài đặt để chính xác hơn');
+      sub.push('theo <b>bộ đếm của UPS</b> — bật "% pin theo pack" trong Cài đặt để chính xác hơn');
     }
     $('b-sub').innerHTML = sub.join(' · ');
     $('b-rt').textContent = rt === null

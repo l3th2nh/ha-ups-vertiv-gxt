@@ -30,7 +30,12 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from .alerts import DEFAULT_CONFIG, resolve_entities, send_notification
+from .alerts import (
+    DEFAULT_CONFIG,
+    PACK_SOC_ENTITY,
+    resolve_entities,
+    send_notification,
+)
 from .buttons import UPS_POWER_SUFFIX, find_by_suffix
 from .const import DOMAIN
 
@@ -148,12 +153,36 @@ class UpsSolarEngine:
             on_part = flags.state.split("D")[0]
             if "g" in on_part[1:]:
                 return "co 'g' dang bat - UPS se tu tat khi tai nho"
-        volts = self._num(ents.get("battery_voltage"))
-        if volts is None:
-            return "khong doc duoc dien ap pack"
-        if volts <= float(cfg.get("solar_batt_v_on") or 78.0):
-            return f"pack da o {volts:.1f} V, duoi nguong"
+        if self._low_pack(cfg):
+            return "pack da duoi nguong"
+        if self._pack_soc() is None and self._num(ents.get("battery_voltage")) is None:
+            return "khong doc duoc trang thai pack"
         return None
+
+    def _pack_soc(self):
+        """Phan tram tu bo dem coulomb. None neu chua co."""
+        st = self.hass.states.get(PACK_SOC_ENTITY)
+        if st is None or st.state in ("", "unknown", "unavailable"):
+            return None
+        try:
+            return float(st.state)
+        except ValueError:
+            return None
+
+    def _low_pack(self, cfg: dict) -> bool:
+        """Pack da duoi nguong chua.
+
+        Uu tien bo dem coulomb; chi khi no chua san sang moi quay ve dien ap.
+        Dien ap mot minh khong du: duong cong LiFePO4 phang den muc 1 V sut do
+        tai da bien thanh ~40% sai so bieu kien.
+        """
+        soc = self._pack_soc()
+        if soc is not None:
+            return soc <= float(cfg.get("solar_batt_soc_on") or 30)
+        volts = self._num(resolve_entities(self.hass).get("battery_voltage"))
+        if volts is None:
+            return False
+        return volts <= float(cfg.get("solar_batt_v_on") or 77.3)
 
     # ------------------------------------------------------------- quyet dinh -
     async def _evaluate(self) -> None:
@@ -186,21 +215,27 @@ class UpsSolarEngine:
             return
 
         # --- ban dem ---
-        v_on = float(cfg.get("solar_batt_v_on") or 78.0)
+        soc = self._pack_soc()
+        soc_off = float(cfg.get("solar_batt_soc_off") or 80)
         v_off = float(cfg.get("solar_batt_v_off") or 81.0)
 
-        if volts is not None and volts <= v_on and not plug_on:
+        if self._low_pack(cfg) and not plug_on:
             self._grid_latched = True
-            await self._set_plug(plug, True, f"pack con {volts:.1f} V, noi lai luoi")
+            noi_do = (f"pack con {soc:.0f}%" if soc is not None
+                      else f"pack con {volts:.1f} V")
+            await self._set_plug(plug, True, f"{noi_do}, noi lai luoi")
             self._schedule_grid_check(cfg)
             return
 
         if self._grid_latched:
             # Da noi luoi vi can pack. Mac dinh giu den sang; chi cat lai neu
             # nguoi dung chon, va chi khi da sac len qua nguong tren.
-            if cfg.get("solar_night_recut") and volts is not None and volts >= v_off:
+            day = (soc >= soc_off) if soc is not None else (
+                volts is not None and volts >= v_off)
+            if cfg.get("solar_night_recut") and day:
                 self._grid_latched = False
-                await self._set_plug(plug, False, f"pack da sac len {volts:.1f} V")
+                day_do = (f"{soc:.0f}%" if soc is not None else f"{volts:.1f} V")
+                await self._set_plug(plug, False, f"pack da sac len {day_do}")
             return
 
         if plug_on:

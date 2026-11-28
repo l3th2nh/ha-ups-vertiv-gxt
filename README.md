@@ -435,17 +435,53 @@ không có gì đang nghe sẵn. Hai đường thực tế:
   Bật nó, tạo khoá, rồi một `shell_command` trong HA chạy `ssh user@máy "shutdown /s /t 0"`,
   bọc lại thành `script.tat_pc` và chọn script đó ở ô *Cách TẮT máy*.
 
-### Phần trăm pin theo điện áp pack
+### Phần trăm pin: bộ đếm coulomb
 
 Phần trăm UPS tự báo là một **bộ đếm thời gian**, không phải phép đo. Đo trên chính máy
 này: sau mỗi lần xả, nó đi lên **đúng 1% mỗi 143 giây** bất kể điện áp thật — tức nó đếm
 giờ sạc. Với bộ ắc quy chì gốc thì tạm dùng; với pack LiFePO4 thì vô nghĩa.
 
-`sensor.ups_vertiv_pack_soc` ([pack.py](custom_components/ups_vertiv/pack.py)) suy phần
-trăm từ **điện áp**, và là nguồn chung cho cả panel lẫn thông báo nên hai chỗ không thể
-lệch nhau. Số cell nối tiếp đặt trong Cài đặt (24 cho pack 24S, 6 cho bộ chì 12 V).
+`sensor.ups_vertiv_pack_soc` ([sensor.py](custom_components/ups_vertiv/sensor.py)) thay nó
+bằng một **bộ đếm coulomb**: trừ dần năng lượng còn lại theo công suất tải lúc đang chạy
+pin. Đây là nguồn chung cho panel, thông báo và cả logic cắt/nối ổ cắm, nên ba chỗ không
+thể lệch nhau.
 
-Bảng điện áp **nghỉ** cho LiFePO4, nội suy tuyến tính giữa các mốc:
+Công suất rút khỏi pack không phải là công suất tải — còn hiệu suất nghịch lưu và phần UPS
+tự dùng cho quạt với mạch điều khiển:
+
+```
+rút khỏi pack = tải ÷ hiệu suất + UPS tự dùng
+            = 149 ÷ 0,86 + 80 = 253 W      (đo trên máy này)
+```
+
+Đối chiếu lần xả thật đêm 28/11 — 101 phút ở tải trung bình 149 W, pack cấp khoảng
+0,39–0,47 kWh trên tổng 1,15 kWh:
+
+| Cách tính | Kết quả | |
+|---|---|---|
+| Năng lượng thật (đo bằng công tơ) | **~64%** | mốc đối chiếu |
+| **Bộ đếm coulomb** | **63%** | lệch ~1% |
+| Bảng điện áp | 44% | lệch 20% |
+| UPS tự báo | 26% | lệch 38% |
+
+Hai chỗ còn yếu, nói rõ để không ai tưởng đây là phép đo:
+
+1. **Chiều sạc phải ước lượng.** "Công suất ổ cắm trừ tải" lẫn cả tổn hao nghịch lưu nên
+   không tách được phần thật sự vào pack. Dùng một con số cấu hình (~150 W), và quan trọng
+   hơn là **chốt về 100%** khi điện áp giữ mức float (3,40 V/cell) đủ 10 phút — mỗi lần sạc
+   đầy là một lần xoá sạch sai số tích luỹ.
+2. **Sai số tích luỹ** giữa hai lần chốt. Khi điện áp xuống gần cạn — vùng duy nhất điện áp
+   đáng tin — thì điện áp được dùng làm **trần chặn trên**, để bộ đếm không báo còn nhiều
+   trong khi pack đã kiệt.
+
+Nhịp dài hơn **5 phút** thì bỏ qua, không đoán khoảng trống: HA vừa khởi động lại hoặc mạch
+vừa mất kết nối, không biết trong khoảng đó pack đã xả bao nhiêu. Số Wh còn lại được lưu
+qua mỗi lần khởi động lại HA.
+
+Điện áp vẫn dùng ở ba chỗ: **gieo** lần đầu khi chưa có số nào, **trần chặn trên** lúc gần
+cạn, và **đường lui** khi bộ đếm chưa sẵn sàng. Bảng điện áp **nghỉ** cho LiFePO4, nội suy
+tuyến tính giữa các mốc ([pack.py](custom_components/ups_vertiv/pack.py)); số cell nối tiếp
+đặt trong Cài đặt (24 cho pack 24S, 6 cho bộ chì 12 V):
 
 | V/cell | 2,50 | 3,00 | 3,20 | 3,22 | 3,25 | 3,26 | 3,27 | 3,30 | 3,32 | 3,35 | 3,40 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -458,10 +494,14 @@ Bảng điện áp **nghỉ** cho LiFePO4, nội suy tuyến tính giữa các m
 > đúng là chỗ cần cảnh báo, nên vẫn hơn hẳn một bộ đếm thời gian.
 >
 > Đây là điện áp **nghỉ**: đang xả thì đọc thấp hơn thực tế, đang sạc thì cao hơn. Không
-> bù được vì UPS không báo dòng qua pack.
+> bù được vì UPS không báo dòng qua pack. Đo được trên pack này: vừa chuyển sang pin ở tải
+> 149 W, điện áp tụt **1,0 V** so với lúc nghỉ — trong vùng phẳng 0,24 V pack đã là 10%
+> dung lượng, nên 1,0 V sụt do tải biến thành **~40% sai số biểu kiến**. Đó chính là lý do
+> phải đếm coulomb thay vì đọc điện áp.
 
-Panel hiện con số theo điện áp làm chính, và vẫn giữ con số UPS tự báo ở dòng phụ bên dưới
-để đối chiếu. Thông báo cũng kèm điện áp, ví dụ *"Pin UPS còn 42% (77,9 V)"*.
+Panel hiện con số của bộ đếm làm chính, kèm dòng phụ ghi rõ cách tính (*"đếm coulomb (đang
+xả) · 726 Wh · 3,333 V/cell · đang rút 253 W · UPS tự báo 26%"*). Số phút dự phòng cũng lấy
+từ bộ đếm, vì con số của UPS tính theo mô hình chì-axit nên sai cùng một chỗ.
 
 ### Ưu tiên chạy bằng pack của UPS khi điện lưới đắt
 
@@ -478,16 +518,17 @@ pin nhà cạn lúc ~21h và **38/38 giờ đêm đều phải mua điện** (đ
 | Pack ≤ ngưỡng | **nối lại lưới**, giữ tới sáng (hoặc cắt lại nếu bật tuỳ chọn) |
 | Nối lưới mà đầu vào vẫn mất điện | **thông báo điện thoại** |
 
-> ⚠️ **Ngưỡng đọc theo ĐIỆN ÁP, không theo phần trăm.** Phần trăm của UPS là một bộ đếm
-> thời gian theo mô hình chì-axit — đo được là nó đi lên **1% mỗi 143 giây** bất kể điện
-> áp thật. Pack ở đây là LiFePO4 24S với đường cong rất phẳng, nên con số phần trăm của
-> UPS vô nghĩa với nó. Hệ 24S: `77,3 V` ≈ 3,22 V/cell ≈ 30% (78,0 V là ~40%).
+> ⚠️ **Ngưỡng đọc theo bộ đếm coulomb, KHÔNG theo phần trăm của UPS.** Phần trăm của UPS
+> là một bộ đếm thời gian theo mô hình chì-axit — đo được là nó đi lên **1% mỗi 143 giây**
+> bất kể điện áp thật, nên vô nghĩa với pack LiFePO4 24S. Mặc định nối lại lưới ở **30%**
+> của bộ đếm. Khi bộ đếm chưa sẵn sàng thì quay về ngưỡng điện áp `77,3 V` ≈ 3,22 V/cell —
+> đường lui, không phải đường chính, vì điện áp một mình sai tới ~40% do sụt tải.
 
 Bốn chặn an toàn trước khi cắt ổ cắm — thiếu một cái là tải rớt:
 
 - UPS đang báo lỗi
 - Cờ **`g`** (tự tắt khi không tải) đang bật — UPS sẽ tắt sau vài giây
-- Điện áp pack đã ở dưới ngưỡng
+- Pack đã ở dưới ngưỡng (bộ đếm coulomb, hoặc điện áp nếu bộ đếm chưa sẵn sàng)
 - Không đọc được trạng thái UPS
 
 Cờ `g` đọc từ `sensor.…_flags_raw`, là **nguyên chuỗi `QFLAG`** do firmware đẩy lên. Trước
